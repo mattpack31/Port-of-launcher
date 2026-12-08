@@ -91,6 +91,10 @@ public class LauncherWindow extends JFrame {
         VersionSelectionService.VersionEntry resolved =
                 selectionService.resolveVersion(catalog, mode, chosen);
         resolvedLabel.setText("Version resuelta: " + resolved.id + " (" + resolved.type + ")");
+        File autoJson = resolveVersionJsonFile(resolved);
+        if (autoJson.exists()) {
+            versionJsonField.setText(autoJson.getAbsolutePath());
+        }
     }
 
     private void triggerLaunch() {
@@ -107,12 +111,11 @@ public class LauncherWindow extends JFrame {
             try {
                 appendLog("Seleccionado modo: " + mode.getLabel() + " -> " + resolved.id);
                 File gameDir = new File(gameDirField.getText().trim());
-                File versionJson = new File(versionJsonField.getText().trim());
+                File versionJson = selectionService.ensureVersionFiles(gameDir, resolved, this::appendLog);
+                SwingUtilities.invokeLater(() -> versionJsonField.setText(versionJson.getAbsolutePath()));
                 File librariesDir = new File(gameDir, "libraries");
-                File clientJar = new File(gameDir, "versions/" + resolved.id + "/" + resolved.id + ".jar");
-                if (!clientJar.exists()) {
-                    clientJar = new File(gameDir, "versions/1.21.11/1.21.11.jar");
-                }
+                String mcVer = "fabric-release".equals(resolved.type) ? resolved.releaseTime : resolved.id;
+                File clientJar = new File(gameDir, "versions/" + mcVer + "/" + mcVer + ".jar");
 
                 GameLauncherService.LaunchRequest req = new GameLauncherService.LaunchRequest();
                 req.versionJson = versionJson;
@@ -166,4 +169,24 @@ public class LauncherWindow extends JFrame {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> new LauncherWindow().setVisible(true));
     }
+
+    private File resolveVersionJsonFile(VersionSelectionService.VersionEntry resolved) {
+        File gameDir = new File(gameDirField.getText().trim());
+        File versionsDir = new File(gameDir, "versions");
+
+        File directJson = new File(versionsDir, resolved.id + "/" + resolved.id + ".json");
+        if (directJson.exists()) {
+            return directJson;
+        }
+
+        if (resolved.releaseTime != null && resolved.releaseTime.matches("\\d+\\.\\d+(\\.\\d+)?")) {
+            File mcJson = new File(versionsDir, resolved.releaseTime + "/" + resolved.releaseTime + ".json");
+            if (mcJson.exists()) {
+                return mcJson;
+            }
+        }
+
+        return new File(versionJsonField.getText().trim());
+    }
+
 }
