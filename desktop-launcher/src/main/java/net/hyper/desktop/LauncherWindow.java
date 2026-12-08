@@ -431,7 +431,76 @@ public class LauncherWindow extends JFrame {
 
     private void triggerLaunchFromButton() {
         java.io.File gameDir = new java.io.File(System.getProperty("user.home"), ".hyper-launcher");
-        launchWithArgs(buildDefaultLaunchArgs(), gameDir);
+        launchWithArgs(applyLoaderJvmFlags(buildDefaultLaunchArgs(), "Forge"), gameDir);
+    }
+
+
+    private java.util.List<String> getAvailableVersionsForLoader(String loader) {
+        java.util.List<String> fabricVersions = new java.util.ArrayList<>();
+        javax.swing.JComboBox<?> foundCombo = findVersionComboBox(this.getContentPane());
+        if (foundCombo != null) {
+            for (int i = 0; i < foundCombo.getItemCount(); i++) {
+                Object item = foundCombo.getItemAt(i);
+                if (item != null) {
+                    String s = item.toString().trim();
+                    if (!s.isEmpty() && !s.equalsIgnoreCase("Forge") && !s.equalsIgnoreCase("Vanilla")) {
+                        fabricVersions.add(s);
+                    }
+                }
+            }
+        }
+        if (fabricVersions.isEmpty()) {
+            fabricVersions.add("1.21.4");
+            fabricVersions.add("1.21.1");
+            fabricVersions.add("1.20.1");
+        }
+        String mode = (loader == null) ? "Vanilla" : loader.trim();
+        java.util.List<String> result = new java.util.ArrayList<>();
+        for (String v : fabricVersions) {
+            if ("Forge".equalsIgnoreCase(mode)) {
+                result.add(v + " (Forge)");
+            } else if ("Vanilla".equalsIgnoreCase(mode)) {
+                result.add(v + " (Vanilla)");
+            } else {
+                result.add(v);
+            }
+        }
+        return result;
+    }
+
+    private javax.swing.JComboBox<?> findVersionComboBox(java.awt.Component comp) {
+        if (comp instanceof javax.swing.JComboBox<?>) {
+            javax.swing.JComboBox<?> cb = (javax.swing.JComboBox<?>) comp;
+            if (cb.getItemCount() > 0) {
+                return cb;
+            }
+        }
+        if (comp instanceof java.awt.Container) {
+            for (java.awt.Component child : ((java.awt.Container) comp).getComponents()) {
+                javax.swing.JComboBox<?> found = findVersionComboBox(child);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private java.util.List<String> applyLoaderJvmFlags(java.util.List<String> baseArgs, String selectedLoader) {
+        java.util.List<String> args = new java.util.ArrayList<>(baseArgs);
+        if ("Forge".equalsIgnoreCase(selectedLoader)) {
+            args.add("-XX:+UseG1GC");
+            args.add("-XX:+ParallelRefProcEnabled");
+            args.add("-XX:MaxGCPauseMillis=40");
+            args.add("-XX:+UnlockExperimentalVMOptions");
+            args.add("-XX:+DisableExplicitGC");
+            args.add("-Dfml.ignoreInvalidMinecraftCertificates=true");
+            args.add("-Dfml.ignorePendingTextures=true");
+        } else {
+            args.add("-XX:+UseG1GC");
+            args.add("-XX:+DisableExplicitGC");
+        }
+        return args;
     }
 
 }
