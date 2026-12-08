@@ -431,6 +431,7 @@ public class LauncherWindow extends JFrame {
 
     private void triggerLaunchFromButton() {
         java.io.File gameDir = new java.io.File(System.getProperty("user.home"), ".hyper-launcher");
+        quickPreLaunchCheck(gameDir, "Forge", "1.21.1");
         launchWithArgs(applyLoaderJvmFlags(buildDefaultLaunchArgs(), "Forge"), gameDir);
     }
 
@@ -501,6 +502,252 @@ public class LauncherWindow extends JFrame {
             args.add("-XX:+DisableExplicitGC");
         }
         return args;
+    }
+
+
+    private void handleCrashAndRecoverMod(String recentLog, java.io.File gameDir, String loader, String mcVersion) {
+        String query = extractCrashModQuery(recentLog, gameDir);
+        if (query == null || query.isBlank()) {
+            appendLaunchLog("El juego cerro con error, pero no se detecto un mod o dependencia identificable.");
+            return;
+        }
+        java.io.File modsDir = new java.io.File(gameDir, "mods");
+        if (!modsDir.exists()) {
+            modsDir.mkdirs();
+        }
+        appendLaunchLog("Crash detectado. Buscando '" + query + "' en ModStoreService para " + loader + " (" + mcVersion + ")...");
+        Thread worker = new Thread(() -> {
+            boolean saved = attemptDownloadToMods(query, loader, mcVersion, modsDir);
+            javax.swing.SwingUtilities.invokeLater(() -> appendLaunchLog(
+                    saved
+                            ? "Mod/dependencia guardado en mods/ para '" + query + "'."
+                            : "No se encontro un archivo automatico para '" + query + "'."
+            ));
+        }, "hyper-crash-mod-recovery");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private String extractCrashModQuery(String recentLog, java.io.File gameDir) {
+        String source = (recentLog == null) ? "" : recentLog;
+        java.io.File crashDir = new java.io.File(gameDir, "crash-reports");
+        if (crashDir.isDirectory()) {
+            java.io.File[] reports = crashDir.listFiles((d, name) -> name.endsWith(".txt"));
+            if (reports != null && reports.length > 0) {
+                java.util.Arrays.sort(reports, java.util.Comparator.comparingLong(java.io.File::lastModified).reversed());
+                try {
+                    String content = java.nio.file.Files.readString(reports[0].toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                    source = source + "\n" + content;
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        String lower = source.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("missing mandatory dependencies") || lower.contains("mod resolution failed") || lower.contains("noclassdeffounderror")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("([a-zA-Z0-9_\\-]{3,35})").matcher(source);
+            while (m.find()) {
+                String token = m.group(1).toLowerCase(java.util.Locale.ROOT);
+                if (!token.equals("missing") && !token.equals("mandatory") && !token.equals("dependencies")
+                        && !token.equals("resolution") && !token.equals("failed") && !token.equals("error")
+                        && !token.equals("minecraft") && !token.equals("forge") && !token.equals("fabric")) {
+                    return token;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean attemptDownloadToMods(String query, String loader, String mcVersion, java.io.File modsDir) {
+        if (query == null || query.isBlank() || modsDir == null) {
+            return false;
+        }
+        if (!modsDir.exists() && !modsDir.mkdirs()) {
+            return false;
+        }
+
+        // 1) Intentar usar ModStoreService si existe en el classpath/paquete
+        try {
+            String[] candidateClasses = {
+                "net.hyper.desktop.ModStoreService",
+                "net.hyper.ModStoreService",
+                "net.hyper.service.ModStoreService"
+            };
+            for (String clsName : candidateClasses) {
+                try {
+                    Class<?> svcClass = Class.forName(clsName);
+                    Object instance = null;
+                    try {
+                        java.lang.reflect.Method getInstance = svcClass.getMethod("getInstance");
+                        instance = getInstance.invoke(null);
+                    } catch (NoSuchMethodException ignored) {
+                        java.lang.reflect.Constructor<?> ctor = svcClass.getDeclaredConstructor();
+                        ctor.setAccessible(true);
+                        instance = ctor.newInstance();
+                    }
+                    if (instance != null) {
+                        for (java.lang.reflect.Method m : svcClass.getMethods()) {
+                            String mName = m.getName().toLowerCase(java.util.Locale.ROOT);
+                            if ((mName.contains("download") || mName.contains("install")) && m.getParameterCount() >= 2) {
+                                Object res = m.invoke(instance, query, loader, mcVersion, modsDir);
+                                if (res instanceof Boolean && (Boolean) res) {
+                                    return true;
+                                }
+                                if (res != null && !(res instanceof Boolean)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                } catch (ClassNotFoundException ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2) Respaldo directo via Modrinth API (query + loader + mcVersion)
+        try {
+            String cleanQuery = java.net.URLEncoder.encode(query.trim(), java.nio.charset.StandardCharsets.UTF_8);
+            String cleanLoader = (loader == null || loader.isBlank()) ? "forge" : loader.trim().toLowerCase(java.util.Locale.ROOT);
+            String facets = "[[\"categories:" + cleanLoader + "\"]";
+            if (mcVersion != null && !mcVersion.isBlank()) {
+                facets += ",[\"versions:" + mcVersion.trim() + "\"]";
+            }
+            facets += "]";
+            String encodedFacets = java.net.URLEncoder.encode(facets, java.nio.charset.StandardCharsets.UTF_8);
+            String searchUrl = "https://api.modrinth.com/v2/search?query=" + cleanQuery + "&limit=1&facets=" + encodedFacets;
+
+            String searchJson = httpGetString(searchUrl);
+            if (searchJson == null || searchJson.isBlank()) {
+                return false;
+            }
+
+            java.util.regex.Matcher slugMatcher = java.util.regex.Pattern
+                    .compile("\"slug\"\\s*:\\s*\"([^\"]+)\"")
+                    .matcher(searchJson);
+            if (!slugMatcher.find()) {
+                return false;
+            }
+            String slug = slugMatcher.group(1);
+
+            String verUrl = "https://api.modrinth.com/v2/project/" + slug + "/version";
+            String verJson = httpGetString(verUrl);
+            if (verJson == null || verJson.isBlank()) {
+                return false;
+            }
+
+            java.util.regex.Matcher urlMatcher = java.util.regex.Pattern
+                    .compile("\"url\"\\s*:\\s*\"(https://cdn\\.modrinth\\.com/[^\"]+\\.jar)\"")
+                    .matcher(verJson);
+            java.util.regex.Matcher fileMatcher = java.util.regex.Pattern
+                    .compile("\"filename\"\\s*:\\s*\"([^\"]+\\.jar)\"")
+                    .matcher(verJson);
+
+            if (urlMatcher.find()) {
+                String jarUrl = urlMatcher.group(1);
+                String fileName = fileMatcher.find() ? fileMatcher.group(1) : (slug + ".jar");
+                java.io.File outFile = new java.io.File(modsDir, fileName);
+                if (outFile.exists() && outFile.length() > 0) {
+                    return true;
+                }
+                return downloadBinaryFile(jarUrl, outFile);
+            }
+        } catch (Exception ex) {
+            appendLaunchLog("Error consultando Modrinth para '" + query + "': " + ex.getMessage());
+        }
+        return false;
+    }
+
+    private String httpGetString(String urlStr) throws Exception {
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(8000);
+        conn.setReadTimeout(10000);
+        conn.setRequestProperty("User-Agent", "HyperLauncher/2.9.4 (contact@hyper.local)");
+        if (conn.getResponseCode() != 200) {
+            return null;
+        }
+        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.InputStreamReader(conn.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line);
+            }
+            return sb.toString();
+        }
+    }
+
+    private boolean downloadBinaryFile(String urlStr, java.io.File dest) throws Exception {
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(20000);
+        conn.setRequestProperty("User-Agent", "HyperLauncher/2.9.4 (contact@hyper.local)");
+        if (conn.getResponseCode() != 200) {
+            return false;
+        }
+        java.io.File temp = new java.io.File(dest.getParentFile(), dest.getName() + ".part");
+        try (java.io.InputStream in = conn.getInputStream();
+             java.io.FileOutputStream out = new java.io.FileOutputStream(temp)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+        if (temp.length() <= 0) {
+            temp.delete();
+            return false;
+        }
+        if (dest.exists()) {
+            dest.delete();
+        }
+        return temp.renameTo(dest);
+    }
+
+
+    private void quickPreLaunchCheck(java.io.File gameDir, String loader, String mcVersion) {
+        if (gameDir == null) {
+            return;
+        }
+        java.io.File modsDir = new java.io.File(gameDir, "mods");
+        if (!modsDir.exists()) {
+            modsDir.mkdirs();
+            appendLaunchLog("[Chequeo rápido] Carpeta mods/ creada en " + modsDir.getAbsolutePath());
+            return;
+        }
+        java.io.File[] jars = modsDir.listFiles((d, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".jar"));
+        int jarCount = (jars == null) ? 0 : jars.length;
+        appendLaunchLog("[Chequeo rápido] " + jarCount + " archivo(s) .jar detectado(s) en mods/ para " + loader + " (" + mcVersion + ").");
+
+        if (jarCount > 0) {
+            java.util.Set<String> existingNames = new java.util.HashSet<>();
+            for (java.io.File jf : jars) {
+                existingNames.add(jf.getName().toLowerCase(java.util.Locale.ROOT));
+            }
+            java.util.Map<String, String> commonDeps = new java.util.LinkedHashMap<>();
+            commonDeps.put("geckolib", "geckolib");
+            commonDeps.put("architectury", "architectury-api");
+            commonDeps.put("cloth-config", "cloth-config");
+
+            for (java.util.Map.Entry<String, String> entry : commonDeps.entrySet()) {
+                boolean referenced = existingNames.stream().anyMatch(n -> n.contains(entry.getKey()));
+                boolean present = existingNames.stream().anyMatch(n -> n.contains(entry.getValue()));
+                if (referenced && !present) {
+                    appendLaunchLog("[Chequeo rápido] Posible dependencia faltante: " + entry.getValue());
+                    Thread worker = new Thread(() -> {
+                        boolean ok = attemptDownloadToMods(entry.getValue(), loader, mcVersion, modsDir);
+                        javax.swing.SwingUtilities.invokeLater(() -> appendLaunchLog(
+                                ok
+                                        ? "[Chequeo rápido] Instalada dependencia: " + entry.getValue()
+                                        : "[Chequeo rápido] Revisar dependencia manualmente si falla: " + entry.getValue()
+                        ));
+                    }, "hyper-quick-dep-check");
+                    worker.setDaemon(true);
+                    worker.start();
+                }
+            }
+        }
     }
 
 }
