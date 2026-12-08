@@ -15,6 +15,7 @@ public class SettingsDialog extends JDialog {
     private final JCheckBox fullscreenCheck;
     private final JCheckBox g1gcCheck;
     private final JTextField extraArgsField;
+    private final JComboBox<String> fsrCombo;
 
     public SettingsDialog(Frame owner, LaunchConfigService configService) {
         super(owner, "Configuracion - RAM, Resolucion y Optimizacion", true);
@@ -33,6 +34,8 @@ public class SettingsDialog extends JDialog {
         fullscreenCheck = new JCheckBox("Iniciar a pantalla completa", data.fullscreen);
         g1gcCheck = new JCheckBox("Activar optimizacion G1GC (JVM)", data.g1gcOptimization);
         extraArgsField = new JTextField(data.extraJvmArgs, 20);
+        fsrCombo = new JComboBox<>(new String[]{"NONE", "FSR_1", "FSR_2", "FSR_3"});
+        fsrCombo.setSelectedItem(data.fsrMode != null ? data.fsrMode : "NONE");
 
         form.add(new JLabel("RAM minima (MB):"));
         form.add(minRamSpinner);
@@ -54,6 +57,8 @@ public class SettingsDialog extends JDialog {
 
         form.add(new JLabel("Argumentos JVM extra:"));
         form.add(extraArgsField);
+        form.add(new JLabel("Escalado AMD FSR:"));
+        form.add(fsrCombo);
 
         add(form, BorderLayout.CENTER);
 
@@ -106,6 +111,8 @@ public class SettingsDialog extends JDialog {
             data.fullscreen = fullscreenCheck.isSelected();
             data.g1gcOptimization = g1gcCheck.isSelected();
             data.extraJvmArgs = extraArgsField.getText().trim();
+            Object selectedFsr = fsrCombo.getSelectedItem();
+            data.fsrMode = selectedFsr != null ? selectedFsr.toString() : "NONE";
 
             configService.save(data);
             dispose();

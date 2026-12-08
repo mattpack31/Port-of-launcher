@@ -25,6 +25,7 @@ public class LaunchConfigService {
         public boolean fullscreen = false;
         public boolean g1gcOptimization = true;
         public String extraJvmArgs = "";
+        public String fsrMode = "NONE";
     }
 
     public ConfigData load() {
@@ -42,6 +43,7 @@ public class LaunchConfigService {
             cfg.fullscreen = Boolean.parseBoolean(props.getProperty("fullscreen", String.valueOf(cfg.fullscreen)));
             cfg.g1gcOptimization = Boolean.parseBoolean(props.getProperty("g1gcOptimization", String.valueOf(cfg.g1gcOptimization)));
             cfg.extraJvmArgs = props.getProperty("extraJvmArgs", cfg.extraJvmArgs);
+            cfg.fsrMode = props.getProperty("fsrMode", cfg.fsrMode);
         } catch (Exception ignored) {
         }
         return cfg;
@@ -56,6 +58,7 @@ public class LaunchConfigService {
         props.setProperty("fullscreen", String.valueOf(cfg.fullscreen));
         props.setProperty("g1gcOptimization", String.valueOf(cfg.g1gcOptimization));
         props.setProperty("extraJvmArgs", cfg.extraJvmArgs != null ? cfg.extraJvmArgs : "");
+        props.setProperty("fsrMode", cfg.fsrMode != null ? cfg.fsrMode : "NONE");
 
         try (FileOutputStream out = new FileOutputStream(configFile)) {
             props.store(out, "Hyper Desktop Launcher Settings");
