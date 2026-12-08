@@ -23,3 +23,35 @@ jobs:
         run: |
           mkdir -p desktop-launcher/build/classes
           javac -d desktop-launcher/build/classes desktop-launcher/src/main/java/net/hyper/desktop/*.java
+
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile JAR
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop-launcher/build/classes, desktop-launcher/dist, desktop-launcher/input-jar | Out-Null
+          javac -d desktop-launcher/build/classes (Get-ChildItem -Path desktop-launcher/src/main/java -Filter *.java -Recurse).FullName
+          jar --create --file desktop-launcher/input-jar/desktop-launcher-1.0.0.jar --main-class net.hyper.desktop.JavaSettingsCli -C desktop-launcher/build/classes .
+      - name: Package EXE with jpackage
+        shell: pwsh
+        run: |
+          jpackage `
+            --type app-image `
+            --win-console `
+            --name "HyperDesktopLauncher" `
+            --app-version "1.0.0" `
+            --input desktop-launcher/input-jar `
+            --main-jar desktop-launcher-1.0.0.jar `
+            --main-class net.hyper.desktop.JavaSettingsCli `
+            --dest desktop-launcher/dist/win-exe
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperDesktopLauncher-1.0.0-win
+          path: desktop-launcher/dist/win-exe/HyperDesktopLauncher
