@@ -382,4 +382,56 @@ public class LauncherWindow extends JFrame {
         }
     }
 
+
+    private void launchWithArgs(java.util.List<String> args, java.io.File workDir) {
+        if (args == null || args.isEmpty()) {
+            return;
+        }
+        Thread launcherThread = new Thread(() -> {
+            try {
+                ProcessBuilder pb = new ProcessBuilder(args);
+                if (workDir != null && workDir.isDirectory()) {
+                    pb.directory(workDir);
+                }
+                pb.redirectErrorStream(true);
+                Process proc = pb.start();
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(proc.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        final String logLine = line;
+                        javax.swing.SwingUtilities.invokeLater(() -> appendLaunchLog(logLine));
+                    }
+                }
+                int exitCode = proc.waitFor();
+                javax.swing.SwingUtilities.invokeLater(() ->
+                        appendLaunchLog("Proceso finalizado con código: " + exitCode));
+            } catch (Exception ex) {
+                javax.swing.SwingUtilities.invokeLater(() ->
+                        appendLaunchLog("Error al lanzar con ProcessBuilder: " + ex.getMessage()));
+            }
+        }, "hyper-game-launcher");
+        launcherThread.setDaemon(true);
+        launcherThread.start();
+    }
+
+    private void appendLaunchLog(String message) {
+        System.out.println("[HyperLauncher] " + message);
+    }
+
+    private java.util.List<String> buildDefaultLaunchArgs() {
+        String javaBin = System.getProperty("java.home") + java.io.File.separator + "bin" + java.io.File.separator + "java";
+        java.util.List<String> cmd = new java.util.ArrayList<>();
+        cmd.add(javaBin);
+        cmd.add("-XX:+UseG1GC");
+        cmd.add("-XX:+DisableExplicitGC");
+        cmd.add("-version");
+        return cmd;
+    }
+
+    private void triggerLaunchFromButton() {
+        java.io.File gameDir = new java.io.File(System.getProperty("user.home"), ".hyper-launcher");
+        launchWithArgs(buildDefaultLaunchArgs(), gameDir);
+    }
+
 }
