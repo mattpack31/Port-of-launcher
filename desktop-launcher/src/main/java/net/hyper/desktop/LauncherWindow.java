@@ -213,4 +213,38 @@ public class LauncherWindow extends JFrame {
         return args;
     }
 
+
+    private static class MotivationalQuoteEngine {
+        private static final String[] OPENERS = {
+            "¡Vamos con todo, %s!",
+            "¡Qué nivel, %s!",
+            "¡A romperla hoy, %s!",
+            "¡Dale sin miedo, %s!",
+            "¡Modo builder activado, %s!"
+        };
+
+        private static final String[] CORES = {
+            "ese modpack va a quedar épico.",
+            "cada ajuste acerca el launcher a su mejor versión.",
+            "hoy se arma rendimiento fino y cero lag.",
+            "la constancia siempre gana en cada build.",
+            "tu setup está tomando forma de obra maestra."
+        };
+
+        private final java.util.Random rng = new java.util.Random();
+        private String lastPhrase = "";
+
+        String nextPhrase(String username) {
+            String user = (username != null && !username.trim().isEmpty()) ? username.trim() : "mattpack31";
+            String candidate = lastPhrase;
+            for (int i = 0; i < 5 && candidate.equals(lastPhrase); i++) {
+                String op = String.format(OPENERS[rng.nextInt(OPENERS.length)], user);
+                String core = CORES[rng.nextInt(CORES.length)];
+                candidate = op + " " + core;
+            }
+            lastPhrase = candidate;
+            return candidate;
+        }
+    }
+
 }
