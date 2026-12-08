@@ -189,4 +189,28 @@ public class LauncherWindow extends JFrame {
         return new File(versionJsonField.getText().trim());
     }
 
+
+    private java.util.List<String> buildDesktopJvmArgs(LaunchConfigService.ConfigData cfg) {
+        java.util.List<String> args = new java.util.ArrayList<>();
+        args.add("-Xms" + cfg.minRamMb + "m");
+        args.add("-Xmx" + cfg.maxRamMb + "m");
+        if (cfg.g1gcOptimization) {
+            args.add("-XX:+UseG1GC");
+            args.add("-XX:+ParallelRefProcEnabled");
+            args.add("-XX:MaxGCPauseMillis=50");
+        }
+        String osName = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (osName.contains("mac")) {
+            args.add("-XstartOnFirstThread");
+        }
+        if (cfg.extraJvmArgs != null && !cfg.extraJvmArgs.trim().isEmpty()) {
+            for (String token : cfg.extraJvmArgs.trim().split("\\s+")) {
+                if (!token.isEmpty()) {
+                    args.add(token);
+                }
+            }
+        }
+        return args;
+    }
+
 }
