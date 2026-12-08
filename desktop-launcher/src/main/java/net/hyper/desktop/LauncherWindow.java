@@ -247,4 +247,79 @@ public class LauncherWindow extends JFrame {
         }
     }
 
+
+    private static class LightweightLocalQuoteServer {
+        private com.sun.net.httpserver.HttpServer server;
+        private final MotivationalQuoteEngine engine;
+        private int port = -1;
+
+        LightweightLocalQuoteServer(MotivationalQuoteEngine engine) {
+            this.engine = engine;
+        }
+
+        void start(String username) {
+            if (server != null) {
+                return;
+            }
+            try {
+                com.sun.net.httpserver.HttpServer srv = com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+                this.port = srv.getAddress().getPort();
+                srv.createContext("/quote", exchange -> {
+                    String user = (username != null && !username.trim().isEmpty()) ? username.trim() : "mattpack31";
+                    String phrase = engine.nextPhrase(user);
+                    byte[] bytes = phrase.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().add("Content-Type", "text/plain; charset=UTF-8");
+                    exchange.sendResponseHeaders(200, bytes.length);
+                    try (java.io.OutputStream os = exchange.getResponseBody()) {
+                        os.write(bytes);
+                    }
+                });
+                srv.setExecutor(java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "hyper-tiny-quote-srv");
+                    t.setDaemon(true);
+                    return t;
+                }));
+                srv.start();
+                this.server = srv;
+            } catch (Exception ignored) {
+                this.server = null;
+                this.port = -1;
+            }
+        }
+
+        String fetchQuote(String username) {
+            if (server != null && port > 0) {
+                try {
+                    java.net.URL url = new java.net.URL("http://127.0.0.1:" + port + "/quote");
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) url.openConnection();
+                    conn.setConnectTimeout(150);
+                    conn.setReadTimeout(200);
+                    if (conn.getResponseCode() == 200) {
+                        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(conn.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                            String line = br.readLine();
+                            if (line != null && !line.trim().isEmpty()) {
+                                return line.trim();
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return engine.nextPhrase(username);
+        }
+
+        void stop() {
+            if (server != null) {
+                try {
+                    server.stop(0);
+                } catch (Exception ignored) {
+                }
+                server = null;
+                port = -1;
+            }
+        }
+    }
+
 }
