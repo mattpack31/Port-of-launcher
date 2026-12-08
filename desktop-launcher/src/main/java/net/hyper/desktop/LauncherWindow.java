@@ -1,0 +1,169 @@
+package net.hyper.desktop;
+
+import javax.swing.*;
+import java.awt.*;
+import java.io.File;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class LauncherWindow extends JFrame {
+
+    private final VersionSelectionService selectionService = new VersionSelectionService();
+    private final List<VersionSelectionService.VersionEntry> catalog = new ArrayList<>();
+
+    private final JComboBox<VersionSelectionService.SelectionMode> modeCombo =
+            new JComboBox<>(VersionSelectionService.SelectionMode.values());
+    private final JComboBox<String> versionCombo = new JComboBox<>();
+    private final JLabel resolvedLabel = new JLabel("Version resuelta: -");
+    private final JTextField usernameField = new JTextField("JugadorOffline", 16);
+    private final JComboBox<Integer> javaVersionCombo = new JComboBox<>(new Integer[]{21, 17, 25, 8});
+    private final JTextField gameDirField = new JTextField(
+            new File(System.getProperty("user.home"), "mc-test/game").getAbsolutePath(), 26);
+    private final JTextField versionJsonField = new JTextField(
+            new File(System.getProperty("user.home"), "mc-test/fabric-1.21.11-full.json").getAbsolutePath(), 26);
+    private final JTextArea logArea = new JTextArea(12, 54);
+    private final JButton launchButton = new JButton("Lanzar Minecraft");
+
+    public LauncherWindow() {
+        super("Hyper Desktop Launcher");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setLayout(new BorderLayout(8, 8));
+
+        catalog.addAll(selectionService.loadVersions());
+        for (VersionSelectionService.VersionEntry entry : catalog) {
+            versionCombo.addItem(entry.id);
+        }
+
+        JPanel topPanel = new JPanel(new GridLayout(0, 2, 6, 6));
+        topPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 4, 10));
+
+        topPanel.add(new JLabel("Modo de seleccion:"));
+        topPanel.add(modeCombo);
+
+        topPanel.add(new JLabel("Version disponible:"));
+        topPanel.add(versionCombo);
+
+        topPanel.add(new JLabel("Resolucion automatica:"));
+        topPanel.add(resolvedLabel);
+
+        topPanel.add(new JLabel("Usuario (modo offline):"));
+        topPanel.add(usernameField);
+
+        topPanel.add(new JLabel("Java Major:"));
+        topPanel.add(javaVersionCombo);
+
+        topPanel.add(new JLabel("Carpeta del juego (gameDir):"));
+        topPanel.add(gameDirField);
+
+        topPanel.add(new JLabel("Version JSON:"));
+        topPanel.add(versionJsonField);
+
+        add(topPanel, BorderLayout.NORTH);
+
+        logArea.setEditable(false);
+        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        add(new JScrollPane(logArea), BorderLayout.CENTER);
+
+        JPanel bottomPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        bottomPanel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
+        bottomPanel.add(launchButton);
+        add(bottomPanel, BorderLayout.SOUTH);
+
+        modeCombo.addActionListener(e -> updateResolutionPreview());
+        versionCombo.addActionListener(e -> updateResolutionPreview());
+        launchButton.addActionListener(e -> triggerLaunch());
+
+        updateResolutionPreview();
+        redirectSystemOutput();
+        pack();
+        setLocationRelativeTo(null);
+    }
+
+    private void updateResolutionPreview() {
+        VersionSelectionService.SelectionMode mode =
+                (VersionSelectionService.SelectionMode) modeCombo.getSelectedItem();
+        boolean isSpecific = mode == VersionSelectionService.SelectionMode.SPECIFIC;
+        versionCombo.setEnabled(isSpecific);
+
+        String chosen = (String) versionCombo.getSelectedItem();
+        VersionSelectionService.VersionEntry resolved =
+                selectionService.resolveVersion(catalog, mode, chosen);
+        resolvedLabel.setText("Version resuelta: " + resolved.id + " (" + resolved.type + ")");
+    }
+
+    private void triggerLaunch() {
+        launchButton.setEnabled(false);
+        updateResolutionPreview();
+
+        VersionSelectionService.SelectionMode mode =
+                (VersionSelectionService.SelectionMode) modeCombo.getSelectedItem();
+        String chosen = (String) versionCombo.getSelectedItem();
+        VersionSelectionService.VersionEntry resolved =
+                selectionService.resolveVersion(catalog, mode, chosen);
+
+        new Thread(() -> {
+            try {
+                appendLog("Seleccionado modo: " + mode.getLabel() + " -> " + resolved.id);
+                File gameDir = new File(gameDirField.getText().trim());
+                File versionJson = new File(versionJsonField.getText().trim());
+                File librariesDir = new File(gameDir, "libraries");
+                File clientJar = new File(gameDir, "versions/" + resolved.id + "/" + resolved.id + ".jar");
+                if (!clientJar.exists()) {
+                    clientJar = new File(gameDir, "versions/1.21.11/1.21.11.jar");
+                }
+
+                GameLauncherService.LaunchRequest req = new GameLauncherService.LaunchRequest();
+                req.versionJson = versionJson;
+                req.gameDir = gameDir;
+                req.librariesDir = librariesDir;
+                req.clientJar = clientJar;
+                req.javaMajor = (Integer) javaVersionCombo.getSelectedItem();
+                req.username = usernameField.getText().trim();
+                req.inheritIo = false;
+
+                GameLauncherService service = new GameLauncherService();
+                Process process = service.launch(req);
+                appendLog("Proceso iniciado (PID: " + process.pid() + ")");
+                int exitCode = process.waitFor();
+                appendLog("Proceso finalizado con codigo: " + exitCode);
+            } catch (Exception ex) {
+                appendLog("Error al lanzar: " + ex.getMessage());
+            } finally {
+                SwingUtilities.invokeLater(() -> launchButton.setEnabled(true));
+            }
+        }).start();
+    }
+
+    private void redirectSystemOutput() {
+        PrintStream ps = new PrintStream(new OutputStream() {
+            private final StringBuilder lineBuffer = new StringBuilder();
+
+            @Override
+            public void write(int b) {
+                char c = (char) b;
+                if (c == '\n') {
+                    String line = lineBuffer.toString();
+                    lineBuffer.setLength(0);
+                    appendLog(line);
+                } else {
+                    lineBuffer.append(c);
+                }
+            }
+        }, true);
+        System.setOut(ps);
+        System.setErr(ps);
+    }
+
+    private void appendLog(String msg) {
+        SwingUtilities.invokeLater(() -> {
+            logArea.append(msg + "\n");
+            logArea.setCaretPosition(logArea.getDocument().getLength());
+        });
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new LauncherWindow().setVisible(true));
+    }
+}

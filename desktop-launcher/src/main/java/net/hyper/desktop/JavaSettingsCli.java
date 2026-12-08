@@ -6,6 +6,10 @@ import java.util.Scanner;
 public class JavaSettingsCli {
 
     public static void main(String[] args) {
+        if (args == null || args.length == 0) {
+            LauncherWindow.main(args);
+            return;
+        }
         File baseDir = new File(System.getProperty("user.home"), ".hyper-desktop-launcher");
         JavaRuntimeManager manager = new JavaRuntimeManager(baseDir);
 
