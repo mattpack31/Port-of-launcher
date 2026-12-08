@@ -322,4 +322,64 @@ public class LauncherWindow extends JFrame {
         }
     }
 
+
+    private static class ModStoreMusicPlayer {
+        private volatile boolean running = false;
+        private Thread worker;
+
+        void start() {
+            if (running) {
+                return;
+            }
+            running = true;
+            worker = new Thread(() -> {
+                final float sampleRate = 22050f;
+                final int[] notesHz = {262, 330, 392, 440, 392, 330, 294, 349};
+                int step = 0;
+                javax.sound.sampled.SourceDataLine line = null;
+                try {
+                    javax.sound.sampled.AudioFormat fmt = new javax.sound.sampled.AudioFormat(sampleRate, 8, 1, true, false);
+                    line = javax.sound.sampled.AudioSystem.getSourceDataLine(fmt);
+                    line.open(fmt, 4096);
+                    line.start();
+
+                    int noteSamples = (int) (sampleRate * 0.28);
+                    byte[] buf = new byte[noteSamples];
+                    while (running) {
+                        double freq = notesHz[step % notesHz.length];
+                        for (int i = 0; i < noteSamples && running; i++) {
+                            double env = Math.sin(Math.PI * i / noteSamples);
+                            double wave = Math.sin(2.0 * Math.PI * freq * i / sampleRate);
+                            buf[i] = (byte) (wave * env * 22.0);
+                        }
+                        if (running) {
+                            line.write(buf, 0, noteSamples);
+                        }
+                        step++;
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (line != null) {
+                        try {
+                            line.stop();
+                            line.close();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    running = false;
+                }
+            }, "hyper-modstore-music");
+            worker.setDaemon(true);
+            worker.start();
+        }
+
+        void stop() {
+            running = false;
+            if (worker != null) {
+                worker.interrupt();
+                worker = null;
+            }
+        }
+    }
+
 }
