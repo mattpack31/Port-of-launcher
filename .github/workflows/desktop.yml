@@ -1,0 +1,25 @@
+name: Desktop Launcher CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Compile desktop-launcher sources
+        run: |
+          mkdir -p desktop-launcher/build/classes
+          javac -d desktop-launcher/build/classes desktop-launcher/src/main/java/net/hyper/desktop/*.java
