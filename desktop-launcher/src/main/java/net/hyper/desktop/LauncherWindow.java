@@ -750,4 +750,97 @@ public class LauncherWindow extends JFrame {
         }
     }
 
+
+    private CharacterOverlayPanel modStoreCharacterOverlay;
+    private boolean storeTransitionInProgress = false;
+
+    private javax.swing.JPanel wrapModStoreWithCharacterOverlay(javax.swing.JPanel modStorePanel,
+                                                                String username,
+                                                                java.io.File gameDir) {
+        if (modStorePanel == null) {
+            return new javax.swing.JPanel(new java.awt.BorderLayout());
+        }
+        if (modStoreCharacterOverlay == null) {
+            modStoreCharacterOverlay = new CharacterOverlayPanel();
+        }
+        javax.swing.JLayeredPane layered = new javax.swing.JLayeredPane();
+        layered.setLayout(null);
+        layered.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                int w = Math.max(1, layered.getWidth());
+                int h = Math.max(1, layered.getHeight());
+                modStorePanel.setBounds(0, 0, w, h);
+                modStoreCharacterOverlay.setBounds(0, 0, w, h);
+            }
+        });
+        layered.add(modStorePanel, javax.swing.JLayeredPane.DEFAULT_LAYER);
+        layered.add(modStoreCharacterOverlay, javax.swing.JLayeredPane.PALETTE_LAYER);
+
+        javax.swing.JPanel host = new javax.swing.JPanel(new java.awt.BorderLayout());
+        host.add(layered, java.awt.BorderLayout.CENTER);
+        modStoreCharacterOverlay.loadSkinAsync(username, gameDir);
+        return host;
+    }
+
+    private void animateStoreTransition(javax.swing.JPanel container,
+                                        javax.swing.JComponent fromView,
+                                        javax.swing.JComponent toView,
+                                        boolean enteringStore) {
+        if (container == null || fromView == null || toView == null || fromView == toView || storeTransitionInProgress) {
+            return;
+        }
+        storeTransitionInProgress = true;
+        int width = Math.max(1, container.getWidth());
+        int height = Math.max(1, container.getHeight());
+        int direction = enteringStore ? 1 : -1;
+
+        toView.setBounds(direction * width, 0, width, height);
+        toView.setVisible(true);
+        if (toView.getParent() != container) {
+            container.add(toView);
+        }
+        container.setComponentZOrder(toView, 0);
+
+        if (enteringStore && modStoreCharacterOverlay != null) {
+            modStoreCharacterOverlay.enterStoreGreeting();
+        }
+
+        final long durationMs = 250L;
+        final long startNano = System.nanoTime();
+        javax.swing.Timer timer = new javax.swing.Timer(16, null);
+        timer.addActionListener(e -> {
+            float elapsedMs = (System.nanoTime() - startNano) / 1_000_000f;
+            float rawT = Math.min(1f, Math.max(0f, elapsedMs / durationMs));
+            float eased = 1f - (1f - rawT) * (1f - rawT);
+
+            int offset = Math.round(width * eased);
+            fromView.setBounds(-direction * offset, 0, width, height);
+            toView.setBounds(direction * (width - offset), 0, width, height);
+            container.revalidate();
+            container.repaint();
+
+            if (rawT >= 1f) {
+                timer.stop();
+                fromView.setVisible(false);
+                toView.setBounds(0, 0, width, height);
+                container.revalidate();
+                container.repaint();
+                storeTransitionInProgress = false;
+            }
+        });
+        timer.start();
+    }
+
+    private void exitModStoreWithFarewell(Runnable afterFarewell) {
+        if (modStoreCharacterOverlay != null) {
+            modStoreCharacterOverlay.leaveStoreFarewell(() -> {
+                if (afterFarewell != null) {
+                    afterFarewell.run();
+                }
+            });
+        } else if (afterFarewell != null) {
+            afterFarewell.run();
+        }
+    }
 }
