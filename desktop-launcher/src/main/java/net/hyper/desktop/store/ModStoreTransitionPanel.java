@@ -11,7 +11,6 @@ import java.io.File;
 import javax.swing.JComponent;
 import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import net.hyper.desktop.CharacterOverlayPanel;
 
@@ -30,6 +29,10 @@ public class ModStoreTransitionPanel extends JLayeredPane {
     private final JComponent storeContent;
     private final JPanel screenLayer;
     private final CharacterOverlayPanel characterOverlay;
+    private final StoreMusicPlayer musicPlayer;
+
+    private File externalMusicFile = null;
+    private String musicClasspathResource = "assets/store-music.wav";
 
     private Phase phase = Phase.IDLE_HOME;
     private long phaseStartNano = System.nanoTime();
@@ -44,6 +47,7 @@ public class ModStoreTransitionPanel extends JLayeredPane {
     public ModStoreTransitionPanel(JComponent homeContent, JComponent storeContent) {
         this.homeContent = homeContent;
         this.storeContent = storeContent;
+        this.musicPlayer = new StoreMusicPlayer();
 
         this.screenLayer = new JPanel(new BorderLayout()) {
             @Override
@@ -60,6 +64,7 @@ public class ModStoreTransitionPanel extends JLayeredPane {
             @Override
             public void paintChildren(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setComposite(AlphaComposite.getInstance(
                         AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, getCurrentLayerAlpha()))));
                 g2.translate(Math.round(getCurrentLayerOffsetX()), 0);
@@ -72,7 +77,6 @@ public class ModStoreTransitionPanel extends JLayeredPane {
 
         this.characterOverlay = new CharacterOverlayPanel();
 
-        // Capa negra superpuesta para el corte/fundido oscuro
         JComponent blackCurtain = new JComponent() {
             @Override
             protected void paintComponent(Graphics g) {
@@ -107,6 +111,15 @@ public class ModStoreTransitionPanel extends JLayeredPane {
         characterOverlay.setBounds(0, 0, w, h);
     }
 
+    public void setStoreMusicSource(File externalFile, String classpathResource) {
+        this.externalMusicFile = externalFile;
+        this.musicClasspathResource = classpathResource;
+    }
+
+    public StoreMusicPlayer getMusicPlayer() {
+        return musicPlayer;
+    }
+
     public void setUserSkin(BufferedImage skin) {
         characterOverlay.setUserSkin(skin);
     }
@@ -130,6 +143,7 @@ public class ModStoreTransitionPanel extends JLayeredPane {
         if (phase == Phase.IDLE_HOME || phase == Phase.EXIT_STORE) {
             return;
         }
+        musicPlayer.stopStoreMusic();
         characterOverlay.leaveStoreFarewell(() -> enterPhase(Phase.EXIT_STORE, 340L));
     }
 
@@ -140,15 +154,14 @@ public class ModStoreTransitionPanel extends JLayeredPane {
         this.phaseProgress = 0f;
 
         if (next == Phase.BLACKOUT_IN) {
-            // Cambia el contenido de la pantalla justo cuando se oscurece
             screenLayer.removeAll();
             screenLayer.add(storeContent, BorderLayout.CENTER);
             screenLayer.revalidate();
             storeRevealOffsetX = -Math.max(120f, getWidth() * 0.14f);
             storeAlpha = 0f;
         } else if (next == Phase.BLACKOUT_OUT_STORE) {
-            // Arranca al personaje saludando abajo a la izquierda cuando aparece la tienda
             characterOverlay.enterStoreGreeting();
+            musicPlayer.playStoreMusic(externalMusicFile, musicClasspathResource);
         } else if (next == Phase.IDLE_HOME) {
             screenLayer.removeAll();
             screenLayer.add(homeContent, BorderLayout.CENTER);
@@ -184,7 +197,6 @@ public class ModStoreTransitionPanel extends JLayeredPane {
 
         switch (phase) {
             case SLIDE_OUT_RIGHT -> {
-                // Se desliza fluidamente hacia la derecha y empieza a oscurecer
                 slideOffsetX = w * eInOut;
                 homeAlpha = 1f - (eInOut * 0.65f);
                 blackAlpha = eInOut * 0.75f;
@@ -193,7 +205,6 @@ public class ModStoreTransitionPanel extends JLayeredPane {
                 }
             }
             case BLACKOUT_IN -> {
-                // Todo negro de golpe/rapido
                 slideOffsetX = 0f;
                 blackAlpha = lerp(0.75f, 1.0f, phaseProgress);
                 storeAlpha = 0f;
@@ -202,7 +213,6 @@ public class ModStoreTransitionPanel extends JLayeredPane {
                 }
             }
             case BLACKOUT_OUT_STORE -> {
-                // De repente se quita lo negro y entra fluida la tienda de mods
                 blackAlpha = 1.0f - eOut;
                 storeAlpha = eOut;
                 storeRevealOffsetX = lerp(-48f, 0f, eOut);
