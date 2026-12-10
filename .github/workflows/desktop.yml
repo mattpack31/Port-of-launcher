@@ -42,7 +42,7 @@ jobs:
         shell: pwsh
         run: |
           jpackage `
-            --type app-image `
+            --type exe `
             --win-console `
             --name "HyperDesktopLauncher" `
             --app-version "1.0.0" `
@@ -54,4 +54,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: HyperDesktopLauncher-1.0.0-win
-          path: desktop-launcher/dist/win-exe/HyperDesktopLauncher
+          path: desktop-launcher/dist/win-exe/HyperDesktopLauncher-1.0.0.exe
